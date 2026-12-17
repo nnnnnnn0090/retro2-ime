@@ -1,0 +1,24 @@
+
+-------------------------------------------------------------------------------
+Mozc UT 辞書（標準の辞書だけに入っています）
+-------------------------------------------------------------------------------
+
+新しい語・作品名・人名・地名を足すために、utuhiro78 さんの Mozc UT 辞書を使っています。
+https://github.com/utuhiro78
+
+- mozcdic-ut-jawiki: 日本語版ウィキペディアの記事名から作ったもの
+  ライセンス: CC BY-SA（https://ja.wikipedia.org/wiki/Wikipedia:ウィキペディアを二次利用する）
+- mozcdic-ut-sudachidict: SudachiDict（Works Applications）から作ったもの
+  ライセンス: Apache License 2.0（https://github.com/WorksApplications/SudachiDict/blob/develop/LEGAL）
+- mozcdic-ut-personal-names: 人名
+  ライセンス: Apache License 2.0
+- mozcdic-ut-place-names: 日本郵便の郵便番号データから作ったもの
+  郵便番号データについて、日本郵便株式会社は著作権を主張していません
+  （https://www.post.japanpost.jp/zipcode/dl/readme.html）
+
+語の出しやすさ（コスト）は、merge-ut-dictionaries（https://github.com/utuhiro78/merge-ut-dictionaries、
+Apache License 2.0）と同じ方法で、日本語版ウィキペディアの記事名の一覧
+（jawiki-latest-pages-articles-multistream-index.txt、CC BY-SA）を使って決めています。
+
+このため、標準の辞書のデータ全体は CC BY-SA 4.0
+（https://creativecommons.org/licenses/by-sa/4.0/deed.ja）で配布します。

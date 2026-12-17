@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RETRO II キーボード</string>
+    <string name="ime_name">RETRO II 日本語入力</string>
+    <string name="subtype_ja">日本語</string>
+</resources>

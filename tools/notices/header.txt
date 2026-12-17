@@ -1,0 +1,7 @@
+RETRO II キーボードの辞書
+========================
+
+このファイルは、RETRO II キーボード（https://github.com/nnnnnnn0090/retro2-ime）の
+かな漢字変換の辞書 dict.bin / conn.bin / pos.bin についての説明と、元になったデータのライセンスです。
+辞書は tools/build_dict.py（と tools/merge_ut.py）で、下のデータから作っています。
+

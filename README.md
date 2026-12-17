@@ -5,7 +5,7 @@ Mode1 RETRO II（MD06P）のための日本語入力（IME）です。
 
 - 入力欄をタップすると、画面にキーボード（テンキーのフリック・トグル、または QWERTY のローマ字入力）が出ます
 - 本体のキーで打ち始めると画面のキーボードは引っ込み、画面の下に細い帯（左に「あ/A/1」、右に変換の候補）だけが残ります
-- かな漢字変換の辞書は、アプリの設定画面からダウンロードします（APK には入っていません）
+- かな漢字変換の辞書（Mozc の辞書 ＋ 新しい言葉・作品名・人名・地名の Mozc UT 辞書）が入っていて、入れてすぐ変換できます
 
 ## 必要なもの
 
@@ -20,18 +20,8 @@ RETRO II 以外の Android でも、画面のキーボードとして使えま�
 1. [Releases](https://github.com/nnnnnnn0090/retro2-ime/releases/latest) から `retro2-ime-*.apk` をダウンロードして入れます
 2. 「RETRO II キーボード」アプリを開き、「キーボードを有効にする」から **RETRO II 日本語入力** をオンにします
 3. 「使うキーボードを選ぶ」で、RETRO II 日本語入力を選びます
-4. 「辞書」で辞書を選んで「ダウンロードして入れる」を押します
 
-| 辞書 | 中身 | ダウンロード | 端末で使う容量 |
-|---|---|---|---|
-| 標準（おすすめ） | Mozc の辞書 ＋ Mozc UT 辞書（新しい言葉・作品名・人名・地名） | 約 40 MB | 約 125 MB |
-| 小さい | Mozc の辞書だけ | 約 15 MB | 約 48 MB |
-
-辞書を入れるまでは、ひらがな・カタカナだけで入力できます。
-
-crDroid など、新しく入れたアプリのネットワークを最初は止めておく ROM では、辞書をダウンロードする前に
-「アプリ情報」→ このアプリのネットワーク（Wi-Fi・モバイルデータ）の利用を許可してください
-（ダウンロードが終わったら、また止めてもかまいません）。
+APK は辞書込みで約 130 MB です。
 
 ## 本体キーの使い方
 
@@ -58,42 +48,35 @@ crDroid など、新しく入れたアプリのネットワークを最初は止
 ## プライバシー
 
 - 入力した文字をどこかに送ることはありません
-- インターネットにつなぐのは、設定画面で辞書をダウンロードするときだけです（GitHub のリリースから取得し、SHA-256 で中身を確かめます）
+- このアプリはインターネットを使いません（ネットワークの権限もありません）
 - 学習（確定した変換を覚えて次から先に出す）は端末の中だけに保存します。パスワードの欄や、学習しないよう指定された欄では覚えません。設定でオフにしたり、消したりできます
 
 ## ビルド
 
 Android SDK（build-tools 36.0.0、platforms;android-36）と JDK 17 以降があれば、Gradle なしでビルドできます。
 
+まず辞書（`app/assets/`）を作り、それから APK を作ります。
+
 ```bash
+MOZC_DATA=<mozc/src/data/dictionary_oss> UT_DATA=<UT のフォルダ> tools/build_assets.sh
 ./build.sh
 ```
 
-`dist/retro2-ime-<版>.apk` ができます。署名の鍵は `RETRO2_KEYSTORE`・`RETRO2_KS_PASS` で指定します（既定は開発用の鍵 `~/.android/debug.keystore`）。
-
-### 辞書を作る
-
-辞書のパッケージ（GitHub のリリース `dict-<版>` に置く zip）は次のように作ります。
-
-```bash
-MOZC_DATA=<mozc/src/data/dictionary_oss> UT_DATA=<UT のフォルダ> tools/release_dict.sh 20261217
-```
-
 - `MOZC_DATA`: [Mozc](https://github.com/google/mozc) の `src/data/dictionary_oss`（`dictionary*.txt`・`connection_single_column.txt`・`id.def`）
-- `UT_DATA`: [Mozc UT 辞書](https://github.com/utuhiro78)の `mozcdic-ut-{jawiki,sudachidict,personal-names,place-names}.txt` と、
+- `UT_DATA`: [Mozc UT 辞書](https://github.com/utuhiro78)の `mozcdic-ut-{jawiki,sudachidict,personal-names,place-names}.txt`（bzip2 を解いたもの）と、
   ウィキペディアの記事名の一覧 `jawiki-index.txt.bz2`（`jawiki-latest-pages-articles-multistream-index.txt.bz2`）
 
-`dist/dict/` に zip ができ、アプリの `DictPackages.java`（ダウンロード先と SHA-256）が書き換わります。
-変換の具合は `tools/test/ConvTest.java` で Mac などの上でも試せます。
+`dist/retro2-ime-<版>.apk` ができます。署名の鍵は `RETRO2_KEYSTORE`・`RETRO2_KS_PASS` で指定します（既定は開発用の鍵 `~/.android/debug.keystore`）。
+変換の具合は `tools/test/ConvTest.java` で Mac などの上でも試せます（引数は `app/assets` と読み）。
 
 ## ライセンス
 
 - このアプリのプログラム: [Apache License 2.0](LICENSE)
-- 辞書（別にダウンロードするもの）:
+- APK に入れている辞書:
   - [Mozc](https://github.com/google/mozc) のオープンソース辞書: BSD 3-Clause（Google）、IPAdic のライセンス、沖縄辞書（パブリックドメイン）
-  - [Mozc UT 辞書](https://github.com/utuhiro78)（標準の辞書だけ）: 日本語版ウィキペディアの記事名（CC BY-SA）、
+  - [Mozc UT 辞書](https://github.com/utuhiro78): 日本語版ウィキペディアの記事名（CC BY-SA）、
     SudachiDict（Apache License 2.0）、人名（Apache License 2.0）、日本郵便の郵便番号データ
-  - 標準の辞書のデータ全体は [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ja) です
-  - ライセンスの全文は、辞書の zip に入っている `README.txt`（アプリの設定画面の「辞書のライセンスを見る」）と
+  - 辞書のデータ全体は [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ja) です
+  - ライセンスの全文は、アプリの設定画面の「辞書のライセンスを見る」と
     [tools/notices](tools/notices) にあります
 - 語のコストの付け方（`tools/merge_ut.py`）は [merge-ut-dictionaries](https://github.com/utuhiro78/merge-ut-dictionaries)（Apache License 2.0）と同じ方法です

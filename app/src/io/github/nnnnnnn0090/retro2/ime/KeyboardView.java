@@ -44,6 +44,8 @@ final class KeyboardView extends View {
     private int mode;
     private String enterLabel = "改行";
     private float rowHeight;
+    /** フリックの案内を、このビューの上（候補の帯の上）・下（ナビゲーションバーの分）にどれだけはみ出して描けるか。 */
+    private float overTop, overBottom;
 
     private Key pressed;
     private float downX, downY;
@@ -67,6 +69,11 @@ final class KeyboardView extends View {
     }
 
     boolean isQwerty() { return qwerty; }
+
+    void setOverflow(float top, float bottom) {
+        overTop = top;
+        overBottom = bottom;
+    }
 
     /** 表示を変える。同じなら何もしない。 */
     void configure(boolean qwerty, int mode, boolean shift, boolean composing, String enterLabel) {
@@ -201,7 +208,9 @@ final class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(theme.bg);
+        // 外にはみ出して描けるようにしてあるので、背景は自分の範囲だけ塗る
+        paint.setColor(theme.bg);
+        c.drawRect(0, 0, getWidth(), getHeight(), paint);
         float rad = 6 * dp;
         for (ArrayList<Key> row : rows) {
             for (Key k : row) {
@@ -235,6 +244,12 @@ final class KeyboardView extends View {
             if (d != 0 && flick != d && flick != F_NONE) continue;
             RectF r = new RectF(k.r);
             r.offset(pos[d][0], pos[d][1]);
+            // 描ける範囲（候補の帯の上の端から、ナビゲーションバーの下の端まで）からはみ出さないように寄せる
+            float top = -overTop, bottom = getHeight() + overBottom;
+            if (r.top < top) r.offset(0, top - r.top);
+            if (r.bottom > bottom) r.offset(0, bottom - r.bottom);
+            if (r.left < 0) r.offset(-r.left, 0);
+            if (r.right > getWidth()) r.offset(getWidth() - r.right, 0);
             paint.setColor(d == flick ? theme.accent : theme.keyPressed);
             c.drawRoundRect(r, 6 * dp, 6 * dp, paint);
             paint.setColor(d == flick ? 0xffffffff : theme.keyText);

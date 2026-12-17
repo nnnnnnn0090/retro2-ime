@@ -18,7 +18,6 @@ import java.util.List;
 final class CandidateBar extends View {
     static final int ICON_LAYOUT = 0, ICON_SYMBOL = 1, ICON_SETTINGS = 2, ICON_HIDE = 3;
     private static final String[] ICONS = {"配列", "記号", "設定", "▼"};
-    private static final String DICT_MISSING = "辞書を入れる";
 
     interface Listener {
         void onModeTap();
@@ -41,7 +40,6 @@ final class CandidateBar extends View {
     private float scroll, contentW;
     private float modeW;
 
-    private boolean dictMissing;
     private float downX, lastX;
     private boolean dragging;
 
@@ -63,14 +61,6 @@ final class CandidateBar extends View {
     void setMode(int mode) {
         if (this.mode != mode) {
             this.mode = mode;
-            invalidate();
-        }
-    }
-
-    /** 辞書が入っていないときは「設定」の代わりに「辞書を入れる」を目立たせて出す。 */
-    void setDictMissing(boolean m) {
-        if (dictMissing != m) {
-            dictMissing = m;
             invalidate();
         }
     }
@@ -120,7 +110,9 @@ final class CandidateBar extends View {
     @Override
     protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
-        c.drawColor(theme.barBg);
+        // 外にはみ出して描けるようにしてあるので、背景は自分の範囲だけ塗る
+        paint.setColor(theme.barBg);
+        c.drawRect(0, 0, getWidth(), getHeight(), paint);
         drawMode(c, h);
         paint.setColor(theme.divider);
         c.drawRect(modeW, 8 * dp, modeW + 1 * dp, h - 8 * dp, paint);
@@ -191,15 +183,14 @@ final class CandidateBar extends View {
         float x = w - total;
         for (int i = 0; i < ICONS.length; i++) {
             iconRects[i].set(x, 0, x + iw[i], h);
-            boolean warn = i == ICON_SETTINGS && dictMissing;
-            paint.setColor(warn ? theme.accent : theme.keySub);
+            paint.setColor(theme.keySub);
             c.drawText(label(i), x + iw[i] / 2, h / 2 - (paint.ascent() + paint.descent()) / 2, paint);
             x += iw[i];
         }
     }
 
     private String label(int i) {
-        return i == ICON_SETTINGS && dictMissing ? DICT_MISSING : ICONS[i];
+        return ICONS[i];
     }
 
     @Override

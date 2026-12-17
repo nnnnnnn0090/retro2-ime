@@ -1,6 +1,8 @@
 package io.github.nnnnnnn0090.retro2.ime;
 
-import java.io.File;
+import android.content.res.AssetFileDescriptor;
+import android.content.res.AssetManager;
+
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -10,7 +12,7 @@ import java.nio.channels.FileChannel;
 
 /**
  * Mozc のオープンな辞書を変換した dict.bin / conn.bin / pos.bin を読む。
- * 形式は tools/build_dict.py を参照。ファイルは設定画面でダウンロードし、そのままメモリに割り当てる。
+ * 形式は tools/build_dict.py を参照。ファイルは APK に無圧縮で入れ、そのままメモリに割り当てる。
  */
 final class Dict {
     static final int SF_PLAIN = 0, SF_SAME = 1, SF_KATA = 2;
@@ -19,10 +21,13 @@ final class Dict {
     private final byte[] pos;
     final int nReadings, connSize;
 
-    /** フォルダ dir の dict.bin / conn.bin / pos.bin を読む。 */
-    static Dict open(File dir) throws IOException {
-        byte[] pos = java.nio.file.Files.readAllBytes(new File(dir, "pos.bin").toPath());
-        return new Dict(map(new File(dir, "dict.bin")), map(new File(dir, "conn.bin")), pos);
+    /** APK に入れた dict.bin / conn.bin / pos.bin を読む。 */
+    static Dict load(AssetManager am) throws IOException {
+        byte[] pos;
+        try (java.io.InputStream in = am.open("pos.bin")) {
+            pos = in.readAllBytes();
+        }
+        return new Dict(map(am, "dict.bin"), map(am, "conn.bin"), pos);
     }
 
     Dict(ByteBuffer d, ByteBuffer c, byte[] pos) throws IOException {
@@ -43,10 +48,12 @@ final class Dict {
         this.pos = pos;
     }
 
-    private static ByteBuffer map(File f) throws IOException {
-        try (FileInputStream in = new FileInputStream(f)) {
+    /** APK の中のファイル（無圧縮で入れてある）を、そのままメモリに割り当てる。 */
+    private static ByteBuffer map(AssetManager am, String name) throws IOException {
+        try (AssetFileDescriptor afd = am.openFd(name);
+             FileInputStream in = afd.createInputStream()) {
             FileChannel ch = in.getChannel();
-            MappedByteBuffer b = ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size());
+            MappedByteBuffer b = ch.map(FileChannel.MapMode.READ_ONLY, afd.getStartOffset(), afd.getLength());
             b.order(ByteOrder.LITTLE_ENDIAN);
             return b;
         }

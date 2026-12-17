@@ -38,10 +38,9 @@ public final class Ime extends InputMethodService
     static final String TAG = "Retro2Ime";
     static final int MODE_HIRA = 0, MODE_ALPHA = 1, MODE_NUM = 2;
 
-    // 辞書は大きいので、プロセスで 1 つだけ読み込む。sDictGen は辞書を入れ替えるたびに増える。
+    // 辞書は大きいので、プロセスで 1 つだけ読み込む
     private static volatile Converter sConv;
     private static boolean sLoading;
-    private static int sDictGen, sLoadedGen = -1;
 
     private SharedPreferences prefs;
     private History hist;
@@ -91,40 +90,24 @@ public final class Ime extends InputMethodService
         hist = new History(new File(getFilesDir(), "history.tsv"));
     }
 
-    /** 辞書を（まだなら）読み込む。辞書が入っていなければ何もしない。 */
-    static synchronized void loadDict(Context c) {
-        if (sLoading || sLoadedGen == sDictGen) return;
+    /** 辞書を（まだなら）読み込む。読み込むまでは、ひらがな・カタカナだけを候補に出す。 */
+    private static synchronized void loadDict(Context c) {
+        if (sConv != null || sLoading) return;
         sLoading = true;
-        int gen = sDictGen;
         Context app = c.getApplicationContext();
         new Thread(() -> {
-            Converter cv = null;
             try {
-                Dict d = DictStore.open(app);
-                if (d != null) {
-                    cv = new Converter(d);
-                    cv.candidates("てすと", null, true, 5); // 初回の読み込みを済ませておく
-                }
+                Converter cv = new Converter(Dict.load(app.getAssets()));
+                cv.candidates("てすと", null, true, 5); // 初回の読み込みを済ませておく
+                sConv = cv;
             } catch (Throwable e) {
                 Log.e(TAG, "辞書を読み込めません", e);
+            } finally {
+                synchronized (Ime.class) {
+                    sLoading = false;
+                }
             }
-            synchronized (Ime.class) {
-                sConv = cv;
-                sLoadedGen = gen;
-                sLoading = false;
-            }
-            // 読み込み中に辞書が入れ替わっていたら、もう一度
-            if (gen != sDictGen) loadDict(app);
         }, "dict-load").start();
-    }
-
-    /** 辞書を入れたり消したりしたら呼ぶ。次の入力から新しい辞書を使う。 */
-    static void dictChanged(Context c) {
-        synchronized (Ime.class) {
-            sDictGen++;
-            sConv = null;
-        }
-        loadDict(c);
     }
 
     @Override
@@ -144,12 +127,18 @@ public final class Ime extends InputMethodService
         panel.addView(sym);
         root.addView(bar);
         root.addView(panel);
+        // フリックの案内は、キーボードの外（上の候補の帯の上）にもはみ出して描く
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
         root.setOnApplyWindowInsetsListener((v, ins) -> {
             // 下にはシステムのボタン（戻る・キーボード切り替え）が重なるので、その高さだけ空ける
             android.graphics.Insets nb = android.graphics.Insets.max(
                     ins.getInsets(WindowInsets.Type.navigationBars()),
                     ins.getInsets(WindowInsets.Type.tappableElement()));
             v.setPadding(nb.left, 0, nb.right, nb.bottom);
+            kbd.setOverflow(44 * getResources().getDisplayMetrics().density, nb.bottom);
             return ins;
         });
         applyVisibility();
@@ -307,7 +296,6 @@ public final class Ime extends InputMethodService
 
     private void refreshViews() {
         if (kbd == null) return;
-        bar.setDictMissing(sConv == null && !sLoading);
         kbd.configure(prefs.getBoolean(SettingsActivity.KEY_QWERTY, false), mode, shift, composing(), enterLabel());
         bar.setMode(mode);
     }

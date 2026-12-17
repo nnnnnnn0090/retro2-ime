@@ -1,6 +1,6 @@
 
 -------------------------------------------------------------------------------
-Mozc UT 辞書（標準の辞書だけに入っています）
+Mozc UT 辞書
 -------------------------------------------------------------------------------
 
 新しい語・作品名・人名・地名を足すために、utuhiro78 さんの Mozc UT 辞書を使っています。
@@ -20,5 +20,5 @@ https://github.com/utuhiro78
 Apache License 2.0）と同じ方法で、日本語版ウィキペディアの記事名の一覧
 （jawiki-latest-pages-articles-multistream-index.txt、CC BY-SA）を使って決めています。
 
-このため、標準の辞書のデータ全体は CC BY-SA 4.0
+このため、辞書のデータ全体は CC BY-SA 4.0
 （https://creativecommons.org/licenses/by-sa/4.0/deed.ja）で配布します。

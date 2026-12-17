@@ -6,8 +6,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.graphics.Insets;
-import android.net.ConnectivityManager;
-import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.method.LinkMovementMethod;
@@ -19,7 +17,6 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
@@ -27,10 +24,9 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.File;
-import java.util.Locale;
 
-/** 設定画面。キーボードを有効にする手順、辞書のダウンロード、いくつかの設定。 */
-public final class SettingsActivity extends Activity implements DictDownloader.Listener {
+/** 設定画面。キーボードを有効にする手順と、いくつかの設定。 */
+public final class SettingsActivity extends Activity {
     static final String PREFS = "settings";
     static final String KEY_QWERTY = "qwerty";
     static final String KEY_TOGGLE_TIMEOUT = "toggle_timeout";
@@ -43,10 +39,6 @@ public final class SettingsActivity extends Activity implements DictDownloader.L
     private int pad;
     private TextView status;
     private Button enable, pick;
-    private TextView dictState, dictProgressText;
-    private RadioGroup dictChoice;
-    private Button dictDownload, dictCancel, dictRemove;
-    private ProgressBar dictProgress;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -65,48 +57,6 @@ public final class SettingsActivity extends Activity implements DictDownloader.L
         box.addView(enable);
         pick = button("使うキーボードを選ぶ", v -> imm().showInputMethodPicker());
         box.addView(pick);
-
-        // ---- 辞書
-        box.addView(header("辞書"));
-        dictState = text("");
-        box.addView(dictState);
-        dictChoice = new RadioGroup(this);
-        DictPackages.Pkg installed = DictStore.installedPackage(this);
-        for (int i = 0; i < DictPackages.ALL.length; i++) {
-            DictPackages.Pkg p = DictPackages.ALL[i];
-            RadioButton rb = new RadioButton(this);
-            rb.setId(1000 + i);
-            rb.setText(p.label + "\n" + p.description + "\nダウンロード " + mb(p.zipSize) + "・端末で " + mb(p.installedSize));
-            rb.setPadding(0, pad / 3, 0, pad / 3);
-            dictChoice.addView(rb);
-        }
-        int sel = 0;
-        if (installed != null) {
-            for (int i = 0; i < DictPackages.ALL.length; i++) {
-                if (DictPackages.ALL[i].label.equals(installed.label)) sel = i;
-            }
-        }
-        dictChoice.check(1000 + sel);
-        box.addView(dictChoice);
-        dictDownload = button("ダウンロードして入れる", v -> confirmDownload());
-        box.addView(dictDownload);
-        dictProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        dictProgress.setMax(1000);
-        box.addView(dictProgress);
-        dictProgressText = text("");
-        box.addView(dictProgressText);
-        dictCancel = button("キャンセル", v -> DictDownloader.cancel());
-        box.addView(dictCancel);
-        dictRemove = button("辞書を消す", v -> new AlertDialog.Builder(this)
-                .setMessage("辞書を消します。消すと、漢字に変換できなくなります（ひらがな・カタカナだけ）。")
-                .setPositiveButton("消す", (d, w) -> {
-                    DictStore.remove(this);
-                    Ime.dictChanged(this);
-                    refreshDict();
-                })
-                .setNegativeButton("やめる", null)
-                .show());
-        box.addView(dictRemove);
 
         // ---- 試し打ち
         box.addView(header("試し打ち"));
@@ -179,11 +129,10 @@ public final class SettingsActivity extends Activity implements DictDownloader.L
         // ---- このアプリについて
         box.addView(header("このアプリについて"));
         TextView about = note("RETRO II キーボード " + versionName() + "\n" + REPO_URL + "\n\n"
-                + "入力した文字をどこかに送ることはありません。インターネットにつなぐのは、辞書をダウンロードするときだけです。\n\n"
+                + "入力した文字をどこかに送ることはありません（このアプリはインターネットを使いません）。\n\n"
                 + "かな漢字変換の辞書には、Mozc のオープンソース辞書（Google、IPAdic を含む）を使っています。"
-                + "標準の辞書には、Mozc UT 辞書（utuhiro78、日本語版ウィキペディアの記事名・SudachiDict・人名・郵便番号データから作成）も入っています。"
-                + "ライセンスの全文は、辞書と一緒に入れた README.txt と、上の GitHub のページにあります。"
-                + "標準の辞書のデータは CC BY-SA 4.0 です。");
+                + "新しい言葉・作品名・人名・地名は、Mozc UT 辞書（utuhiro78、日本語版ウィキペディアの記事名・SudachiDict・人名・郵便番号データから作成）から入れています。"
+                + "辞書のデータは CC BY-SA 4.0 です。ライセンスの全文は下のボタンと、上の GitHub のページにあります。");
         Linkify.addLinks(about, Linkify.WEB_URLS);
         about.setMovementMethod(LinkMovementMethod.getInstance());
         box.addView(about);
@@ -234,10 +183,6 @@ public final class SettingsActivity extends Activity implements DictDownloader.L
         return (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
     }
 
-    private static String mb(long bytes) {
-        return String.format(Locale.JAPAN, "約 %d MB", Math.round(bytes / 1048576.0));
-    }
-
     private String versionName() {
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -263,116 +208,12 @@ public final class SettingsActivity extends Activity implements DictDownloader.L
                 : "このキーボードを使っています。");
         enable.setVisibility(enabled ? View.GONE : View.VISIBLE);
         pick.setVisibility(enabled && !current ? View.VISIBLE : View.GONE);
-        DictDownloader.setListener(this);
-        refreshDict();
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        DictDownloader.setListener(null);
-    }
-
-    private void refreshDict() {
-        boolean running = DictDownloader.running();
-        DictPackages.Pkg p = DictStore.installedPackage(this);
-        if (running) {
-            dictState.setText("辞書をダウンロードしています。この画面を閉じても続きます。");
-        } else if (p != null) {
-            dictState.setText("入っている辞書: " + p.label + "（" + mb(DictStore.sizeOnDisk(this)) + "）");
-        } else if (DictStore.installed(this)) {
-            dictState.setText("入っている辞書: 古い版（" + mb(DictStore.sizeOnDisk(this)) + "）\n新しい版をダウンロードしてください。");
-        } else {
-            dictState.setText("③ 辞書がまだ入っていません。漢字に変換するには、辞書をダウンロードしてください。"
-                    + "入れるまでは、ひらがな・カタカナだけで入力できます。");
-        }
-        dictChoice.setEnabled(!running);
-        for (int i = 0; i < dictChoice.getChildCount(); i++) dictChoice.getChildAt(i).setEnabled(!running);
-        dictDownload.setVisibility(running ? View.GONE : View.VISIBLE);
-        dictDownload.setText(DictStore.installed(this) ? "選んだ辞書をダウンロードして入れ替える" : "ダウンロードして入れる");
-        dictProgress.setVisibility(running ? View.VISIBLE : View.GONE);
-        dictProgressText.setVisibility(running ? View.VISIBLE : View.GONE);
-        dictCancel.setVisibility(running ? View.VISIBLE : View.GONE);
-        dictRemove.setVisibility(!running && DictStore.installed(this) ? View.VISIBLE : View.GONE);
-    }
-
-    private DictPackages.Pkg chosen() {
-        int i = dictChoice.getCheckedRadioButtonId() - 1000;
-        return i >= 0 && i < DictPackages.ALL.length ? DictPackages.ALL[i] : DictPackages.ALL[0];
-    }
-
-    private void confirmDownload() {
-        DictPackages.Pkg p = chosen();
-        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-        if (cm == null || cm.getActiveNetwork() == null) {
-            showNoNetwork();
-            return;
-        }
-        if (cm.isActiveNetworkMetered()) {
-            new AlertDialog.Builder(this)
-                    .setMessage("モバイルデータ通信で " + mb(p.zipSize) + " ダウンロードします。Wi-Fi につないでからのほうが安心です。続けますか？")
-                    .setPositiveButton("ダウンロード", (d, w) -> startDownload(p))
-                    .setNegativeButton("やめる", null)
-                    .show();
-            return;
-        }
-        startDownload(p);
-    }
-
-    private void startDownload(DictPackages.Pkg p) {
-        DictDownloader.start(this, p);
-        onProgress(0, p.zipSize);
-        refreshDict();
-    }
-
-    @Override
-    public void onProgress(long done, long total) {
-        if (!DictDownloader.running()) return;
-        refreshDict();
-        boolean extracting = total > 0 && done >= total;
-        dictProgress.setIndeterminate(total <= 0 || extracting);
-        if (total > 0) dictProgress.setProgress((int) (done * 1000 / total));
-        dictProgressText.setText(extracting ? "展開しています…"
-                : String.format(Locale.JAPAN, "%.1f / %.1f MB", done / 1048576.0, Math.max(total, 0) / 1048576.0));
-    }
-
-    /**
-     * インターネットにつながらないとき。Wi-Fi などにつながっていても、ROM によっては
-     * 新しく入れたアプリのネットワークが止められている（crDroid など）ので、アプリ情報を開けるようにする。
-     */
-    private void showNoNetwork() {
-        new AlertDialog.Builder(this)
-                .setMessage("インターネットにつながりません。\n\n"
-                        + "Wi-Fi などにつながっているのにこう出るときは、このアプリのネットワークの利用が止められています。"
-                        + "「アプリ情報」で、ネットワーク（Wi-Fi・モバイルデータ）の利用を許可してください。")
-                .setPositiveButton("アプリ情報を開く", (d, w) -> startActivity(
-                        new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))))
-                .setNegativeButton("閉じる", null)
-                .show();
-    }
-
-    @Override
-    public void onFinished(String error) {
-        refreshDict();
-        if (error != null && error.contains("Unable to resolve host")) {
-            showNoNetwork();
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setMessage(error == null ? "辞書を入れました。漢字に変換できます。" : "辞書を入れられませんでした。\n" + error)
-                .setPositiveButton("OK", null)
-                .show();
     }
 
     private void showDictLicense() {
-        File f = new File(DictStore.dir(this), "README.txt");
-        if (!f.isFile()) {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL + "#ライセンス")));
-            return;
-        }
         String s;
-        try {
-            s = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        try (java.io.InputStream in = getAssets().open("README.txt")) {
+            s = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception e) {
             s = e.toString();
         }

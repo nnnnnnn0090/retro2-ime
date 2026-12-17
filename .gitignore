@@ -2,3 +2,4 @@
 /dist/
 *.idsig
 .DS_Store
+/app/assets/

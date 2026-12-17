@@ -110,7 +110,9 @@ final class SymbolView extends View {
     @Override
     protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
-        c.drawColor(theme.bg);
+        // 外にはみ出して描けるようにしてあるので、背景は自分の範囲だけ塗る
+        paint.setColor(theme.bg);
+        c.drawRect(0, 0, getWidth(), getHeight(), paint);
         float tw = w / TABS.length;
         for (int i = 0; i < TABS.length; i++) {
             paint.setColor(i == tab ? theme.keyBg : theme.keyFnBg);

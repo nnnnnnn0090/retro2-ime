@@ -5,7 +5,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 
-/** Mac などの上で変換を試す。引数: 辞書のフォルダ（例 build/dict/standard）, 読み... */
+/** Mac などの上で変換を試す。引数: 辞書のフォルダ（app/assets）, 読み... */
 public class ConvTest {
     public static void main(String[] a) throws Exception {
         String dir = a[0];

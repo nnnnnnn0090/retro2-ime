@@ -35,7 +35,7 @@ final class History {
     }
 
     void add(String reading, String text) {
-        if (reading.isEmpty() || text.isEmpty() || reading.indexOf('\t') >= 0 || text.indexOf('\t') >= 0) return;
+        if (reading.isEmpty() || text.isEmpty() || reading.indexOf('\t') >= 0) return;
         map.put(reading + "\t" + text, Boolean.TRUE);
         while (map.size() > MAX) {
             Iterator<String> it = map.keySet().iterator();
@@ -43,6 +43,24 @@ final class History {
             it.remove();
         }
         dirty = true;
+    }
+
+    /** 次の言葉の学習。前に確定した表記 prev のあとに、読み reading・表記 text を確定した。 */
+    void addNext(String prev, String reading, String text) {
+        if (prev.indexOf('\t') >= 0) return;
+        if (reading.isEmpty() || text.isEmpty() || reading.indexOf('\t') >= 0 || text.indexOf('\t') >= 0) return;
+        add(prev, reading + "\t" + text);
+    }
+
+    /** prev のあとに確定したことのある {読み, 表記}（新しい順に max 個）。 */
+    List<String[]> next(String prev, int max) {
+        ArrayList<String[]> res = new ArrayList<>();
+        for (String rt : exact(prev)) {
+            int t = rt.indexOf('\t');
+            if (t > 0) res.add(new String[]{rt.substring(0, t), rt.substring(t + 1)});
+            if (res.size() == max) break;
+        }
+        return res;
     }
 
     /** 読みがちょうど reading の表記（新しい順）。 */

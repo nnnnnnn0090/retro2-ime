@@ -17,7 +17,15 @@ public class ConvTest {
         Converter cv = new Converter(dict);
         for (int i = 1; i < a.length; i++) {
             long t = System.nanoTime();
-            java.util.List<Converter.Cand> cs = cv.candidates(a[i], null, true, 40);
+            String[] rt = a[i].split("=", 2);
+            if (rt.length == 2) {
+                // 読み=表記 で、次の言葉の候補を出す
+                StringBuilder b = new StringBuilder();
+                for (Converter.Cand x : cv.nextWords(cv.rightId(rt[0], rt[1], null), 8)) b.append(x.text).append(' ');
+                System.out.println(rt[1] + " → " + b);
+                continue;
+            }
+            java.util.List<Converter.Cand> cs = cv.candidates(a[i], null, null, true, 40);
             long ms = (System.nanoTime() - t) / 1000000;
             StringBuilder b = new StringBuilder();
             for (Converter.Cand x : cs) b.append(x.text).append(x.consumed < a[i].length() ? "(" + x.consumed + ")" : "").append(' ');

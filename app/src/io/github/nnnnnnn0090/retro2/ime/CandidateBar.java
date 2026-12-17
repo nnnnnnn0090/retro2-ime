@@ -13,11 +13,11 @@ import java.util.List;
 
 /**
  * 下の帯。左に入力モード（あA1、今のモードを大きく）、右に候補を横に並べる。
- * 候補が無いときは、右端に「配列・記号・設定・▼」のボタンを出す。
+ * 候補が無いときは、右端に「記号・設定（歯車）・▼」のボタンを出す。
  */
 final class CandidateBar extends View {
-    static final int ICON_LAYOUT = 0, ICON_SYMBOL = 1, ICON_SETTINGS = 2, ICON_HIDE = 3;
-    private static final String[] ICONS = {"配列", "記号", "設定", "▼"};
+    static final int ICON_SYMBOL = 0, ICON_SETTINGS = 1, ICON_HIDE = 2;
+    private static final String[] ICONS = {"記号", "設定", "▼"};
 
     interface Listener {
         void onModeTap();
@@ -177,20 +177,39 @@ final class CandidateBar extends View {
         float[] iw = new float[ICONS.length];
         float total = 0;
         for (int i = 0; i < ICONS.length; i++) {
-            iw[i] = Math.max(52 * dp, paint.measureText(label(i)) + 20 * dp);
+            iw[i] = i == ICON_SETTINGS ? 48 * dp : Math.max(52 * dp, paint.measureText(ICONS[i]) + 20 * dp);
             total += iw[i];
         }
         float x = w - total;
         for (int i = 0; i < ICONS.length; i++) {
             iconRects[i].set(x, 0, x + iw[i], h);
             paint.setColor(theme.keySub);
-            c.drawText(label(i), x + iw[i] / 2, h / 2 - (paint.ascent() + paint.descent()) / 2, paint);
+            if (i == ICON_SETTINGS) {
+                drawGear(c, x + iw[i] / 2, h / 2, 10 * dp);
+            } else {
+                c.drawText(ICONS[i], x + iw[i] / 2, h / 2 - (paint.ascent() + paint.descent()) / 2, paint);
+            }
             x += iw[i];
         }
     }
 
-    private String label(int i) {
-        return ICONS[i];
+    /** 設定の歯車。中心 (cx, cy)、外側の半径 r。 */
+    private void drawGear(Canvas c, float cx, float cy, float r) {
+        android.graphics.Path p = new android.graphics.Path();
+        int teeth = 8;
+        float inner = r * 0.74f;
+        for (int t = 0; t < teeth * 4; t++) {
+            // 歯 1 つを 4 つの点（谷・山・山・谷）で描く
+            double a = Math.PI * 2 * (t + 0.5) / (teeth * 4);
+            float rr = (t % 4 == 1 || t % 4 == 2) ? r : inner;
+            float px = cx + (float) (Math.cos(a) * rr), py = cy + (float) (Math.sin(a) * rr);
+            if (t == 0) p.moveTo(px, py); else p.lineTo(px, py);
+        }
+        p.close();
+        p.addCircle(cx, cy, r * 0.34f, android.graphics.Path.Direction.CW);
+        p.setFillType(android.graphics.Path.FillType.EVEN_ODD);
+        paint.setStyle(Paint.Style.FILL);
+        c.drawPath(p, paint);
     }
 
     @Override

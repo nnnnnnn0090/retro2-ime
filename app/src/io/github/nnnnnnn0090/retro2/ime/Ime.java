@@ -43,7 +43,8 @@ public final class Ime extends InputMethodService
     private static boolean sLoading;
 
     private SharedPreferences prefs;
-    private History hist;
+    private History hist, nextHist;
+    private UserDict udict;
     private int histGen = -1;
     private Theme theme;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -62,6 +63,10 @@ public final class Ime extends InputMethodService
     private List<Converter.Cand> cands = new ArrayList<>();
     private int sel = -1;
     private boolean candFocus;
+    /** 帯に出しているのが、確定したあとの「次の言葉」の候補か。 */
+    private boolean nextShown;
+    /** 直前に確定した表記（次の言葉の学習に使う）。カーソルを動かしたり消したりしたら null。 */
+    private String lastText;
     private final HashSet<Integer> eatenKeys = new HashSet<>();
     private long lastEdit;
 
@@ -81,6 +86,7 @@ public final class Ime extends InputMethodService
     public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences(SettingsActivity.PREFS, MODE_PRIVATE);
+        udict = UserDict.get(this);
         loadHistory();
         loadDict(this);
     }
@@ -88,6 +94,7 @@ public final class Ime extends InputMethodService
     private void loadHistory() {
         histGen = prefs.getInt(SettingsActivity.KEY_HISTORY_GEN, 0);
         hist = new History(new File(getFilesDir(), "history.tsv"));
+        nextHist = new History(new File(getFilesDir(), "next.tsv"));
     }
 
     /** 辞書を（まだなら）読み込む。読み込むまでは、ひらがな・カタカナだけを候補に出す。 */
@@ -98,7 +105,7 @@ public final class Ime extends InputMethodService
         new Thread(() -> {
             try {
                 Converter cv = new Converter(Dict.load(app.getAssets()));
-                cv.candidates("てすと", null, true, 5); // 初回の読み込みを済ませておく
+                cv.candidates("てすと", null, null, true, 5); // 初回の読み込みを済ませておく
                 sConv = cv;
             } catch (Throwable e) {
                 Log.e(TAG, "辞書を読み込めません", e);
@@ -247,13 +254,23 @@ public final class Ime extends InputMethodService
     /** 学習を保存する。設定画面で消されていたら、保存せずに読み込み直す。 */
     private void saveHistory() {
         if (prefs.getInt(SettingsActivity.KEY_HISTORY_GEN, 0) != histGen) loadHistory();
-        else if (hist != null) hist.save();
+        else if (hist != null) {
+            hist.save();
+            nextHist.save();
+        }
     }
 
     @Override
     public void onUpdateSelection(int oss, int ose, int nss, int nse, int cs, int ce) {
         super.onUpdateSelection(oss, ose, nss, nse, cs, ce);
-        if (!composing()) return;
+        if (!composing()) {
+            // 自分で書き換えたのではない動き（カーソルを動かした・アプリが書き換えた）なら、次の言葉の候補をやめる
+            if (android.os.SystemClock.uptimeMillis() - lastEdit > 500) {
+                clearNext();
+                lastText = null;
+            }
+            return;
+        }
         // 入力欄の別の場所をタップされたなどで、入力中の文字の外にカーソルが出たら、そのまま確定扱いにする。
         // 入力中の文字が無いという通知は、自分が書き換えた直後なら古い通知なので無視する
         boolean moved = cs >= 0 && ce >= 0 && (nss < cs || nse > ce);
@@ -275,7 +292,10 @@ public final class Ime extends InputMethodService
         cands = new ArrayList<>();
         sel = -1;
         candFocus = false;
+        nextShown = false;
+        lastText = null;
         if (bar != null) bar.setCandidates(cands);
+        updateBackCallback();
     }
 
     private void setHardMode(boolean hm) {
@@ -294,14 +314,33 @@ public final class Ime extends InputMethodService
         sym.setVisibility(symbolOpen ? View.VISIBLE : View.GONE);
     }
 
+    // 戻るキーは onKeyDown に届かず、システムがキーボードを閉じてしまう。
+    // 候補を選んでいる・次の言葉を出しているあいだだけ、先にそれをやめるよう受け取る
+    private final android.window.OnBackInvokedCallback backCallback = () -> {
+        if (candFocus) backspace();
+        else clearNext();
+        updateBackCallback();
+    };
+    private boolean backRegistered;
+
+    private void updateBackCallback() {
+        boolean want = candFocus || nextShown;
+        if (want == backRegistered || getWindow() == null) return;
+        android.window.OnBackInvokedDispatcher d = getWindow().getOnBackInvokedDispatcher();
+        if (want) d.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, backCallback);
+        else d.unregisterOnBackInvokedCallback(backCallback);
+        backRegistered = want;
+    }
+
     private void refreshViews() {
+        updateBackCallback();
         if (kbd == null) return;
-        kbd.configure(prefs.getBoolean(SettingsActivity.KEY_QWERTY, false), mode, shift, composing(), enterLabel());
+        kbd.configure(SettingsActivity.qwerty(prefs, mode == MODE_ALPHA), mode, shift, composing(), enterLabel());
         bar.setMode(mode);
     }
 
     private String enterLabel() {
-        if (composing()) return "確定";
+        if (composing() || nextShown && candFocus) return "確定";
         switch (action) {
             case EditorInfo.IME_ACTION_SEARCH: return "検索";
             case EditorInfo.IME_ACTION_SEND: return "送信";
@@ -323,9 +362,12 @@ public final class Ime extends InputMethodService
         return getCurrentInputConnection();
     }
 
+    /** 候補を通さずに確定する（英字・数字・記号・空白など）。次の言葉の候補はやめる。 */
     private void commit(CharSequence s) {
         InputConnection ic = ic();
         if (ic != null && s.length() > 0) {
+            clearNext();
+            lastText = null;
             ic.commitText(s, 1);
             lastEdit = android.os.SystemClock.uptimeMillis();
         }
@@ -359,7 +401,7 @@ public final class Ime extends InputMethodService
         if (mode == MODE_HIRA && !r.isEmpty()) {
             if (cv != null) {
                 long t = System.nanoTime();
-                cands = cv.candidates(r, noLearn ? null : hist, !noPredict, 80);
+                cands = cv.candidates(r, noLearn ? null : hist, udict, !noPredict, 80);
                 long ms = (System.nanoTime() - t) / 1000000;
                 if (ms > 60) Log.d(TAG, "候補 " + r + " " + ms + "ms");
             } else {
@@ -372,7 +414,78 @@ public final class Ime extends InputMethodService
         }
         sel = -1;
         candFocus = false;
+        nextShown = false;
         if (bar != null) bar.setCandidates(cands);
+    }
+
+    // ---------------------------------------------------------------- 次の言葉
+
+    /** 文字の並びのあとに置く記号（次の言葉の候補の最後に出す）。 */
+    private static final String[] NEXT_PUNCT = {"。", "、", "！", "？"};
+
+    /** 読み reading・表記 text を確定したあと。学習して、次の言葉の候補を帯に出す。 */
+    private void afterCommit(String reading, String text) {
+        if (!noLearn && lastText != null) nextHist.addNext(lastText, reading, text);
+        lastText = text;
+        if (composing() || mode != MODE_HIRA || noPredict) return;
+        Converter cv = sConv;
+        ArrayList<Converter.Cand> list = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        if (!noLearn) {
+            for (String[] rt : nextHist.next(text, 5)) {
+                if (seen.add(rt[1])) list.add(new Converter.Cand(rt[1], rt[0], 0, false));
+            }
+        }
+        // 記号で終わったあと（「。」など）は、助詞などは出さない
+        char last = text.charAt(text.length() - 1);
+        if (cv != null && Character.isLetterOrDigit(last)) {
+            for (Converter.Cand c : cv.nextWords(cv.rightId(reading, text, udict), 6)) {
+                if (seen.add(c.text)) list.add(c);
+            }
+        }
+        if (list.isEmpty() && !Character.isLetterOrDigit(last)) return;
+        for (String p : NEXT_PUNCT) {
+            if (!p.equals(text) && seen.add(p)) list.add(new Converter.Cand(p, p, 0, false));
+        }
+        cands = list;
+        sel = -1;
+        candFocus = false;
+        nextShown = true;
+        if (bar != null) bar.setCandidates(cands);
+        updateBackCallback();
+    }
+
+    /** 次の言葉の候補をやめる。 */
+    private void clearNext() {
+        if (!nextShown) return;
+        boolean hadFocus = candFocus;
+        nextShown = false;
+        cands = new ArrayList<>();
+        sel = -1;
+        candFocus = false;
+        if (bar != null) bar.setCandidates(cands);
+        InputConnection ic = ic();
+        if (hadFocus && ic != null) ic.setComposingText("", 1);
+        refreshViews();
+    }
+
+    private void commitNext(int i) {
+        if (i < 0 || i >= cands.size()) return;
+        Converter.Cand c = cands.get(i);
+        InputConnection ic = ic();
+        if (ic == null) return;
+        batch(() -> {
+            ic.commitText(c.text, 1);
+            nextShown = false;
+            candFocus = false;
+            afterCommit(c.reading, c.text);
+            if (!nextShown) {
+                cands = new ArrayList<>();
+                if (bar != null) bar.setCandidates(cands);
+            }
+            refreshViews();
+            return true;
+        });
     }
 
     private void updateComposing() {
@@ -518,8 +631,8 @@ public final class Ime extends InputMethodService
         }
     }
 
-    /** 入力中の文字を、そのまま（ひらがなのまま）確定する。 */
-    private void commitRaw() {
+    /** 入力中の文字を、そのまま（ひらがなのまま）確定する。確定した文字を返す。 */
+    private String commitRaw() {
         confirmToggle();
         flushRoma();
         String s = comp.toString();
@@ -529,9 +642,11 @@ public final class Ime extends InputMethodService
             if (s.isEmpty()) ic.finishComposingText(); else ic.commitText(s, 1);
         }
         changed();
+        return s;
     }
 
     private void flushAll() {
+        clearNext();
         if (composing()) commitRaw(); else confirmToggle();
     }
 
@@ -548,7 +663,10 @@ public final class Ime extends InputMethodService
         if (!noLearn && c.learn) hist.add(c.reading, c.text);
         comp.delete(0, Math.min(c.consumed, comp.length()));
         changed();
+        afterCommit(c.reading, c.text);
+        refreshViews();
         ic.endBatchEdit();
+        lastEdit = android.os.SystemClock.uptimeMillis();
     }
 
     private boolean backspace() {
@@ -557,6 +675,8 @@ public final class Ime extends InputMethodService
             sel = -1;
             bar.setSelected(-1);
             updateComposing();
+            if (nextShown) refreshViews();
+            updateBackCallback();
             return true;
         }
         if (!roma.isEmpty()) {
@@ -577,9 +697,23 @@ public final class Ime extends InputMethodService
 
     private void enter() {
         if (composing()) {
-            if (candFocus && sel >= 0) commitCandidate(sel); else commitRaw();
+            if (candFocus && sel >= 0) {
+                commitCandidate(sel);
+            } else {
+                String s = commitRaw();
+                if (!s.isEmpty() && mode == MODE_HIRA) {
+                    afterCommit(s, s);
+                    refreshViews();
+                }
+            }
             return;
         }
+        if (nextShown && candFocus && sel >= 0) {
+            commitNext(sel);
+            return;
+        }
+        clearNext();
+        lastText = null;
         InputConnection ic = ic();
         if (ic == null) return;
         if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
@@ -602,6 +736,8 @@ public final class Ime extends InputMethodService
         }
         bar.setSelected(sel);
         updateComposing();
+        if (nextShown) refreshViews();
+        updateBackCallback();
     }
 
     private void focusPrev() {
@@ -626,8 +762,11 @@ public final class Ime extends InputMethodService
         changed();
     }
 
+    /** 画面のキーボードの配列（テンキーと QWERTY）を、今の入力モード（日本語・英字）について切り替える。 */
     private void toggleLayout() {
-        prefs.edit().putBoolean(SettingsActivity.KEY_QWERTY, !prefs.getBoolean(SettingsActivity.KEY_QWERTY, false)).apply();
+        boolean en = mode == MODE_ALPHA;
+        prefs.edit().putBoolean(en ? SettingsActivity.KEY_QWERTY_EN : SettingsActivity.KEY_QWERTY,
+                !SettingsActivity.qwerty(prefs, en)).apply();
         setHardMode(false);
         refreshViews();
     }
@@ -754,23 +893,39 @@ public final class Ime extends InputMethodService
             case KeyEvent.KEYCODE_CALL:
                 return rep == 0 && reverseToggle();
             case KeyEvent.KEYCODE_DEL:
-                return composing() && backspace();
+                if (composing() || candFocus) return backspace();
+                clearNext();
+                lastText = null;
+                return false;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
-                if (!composing()) return false;
+                if (!composing() && !candFocus) {
+                    clearNext();
+                    lastText = null;
+                    return false;
+                }
                 if (rep == 0) enter();
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (!composing()) return false;
+                // 次の言葉の候補が出ているときは、↓ で候補を選び始める
+                if (!composing() && !nextShown) return false;
                 focusNext();
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                if (!composing()) return false;
+                if (!composing() && !candFocus) {
+                    clearNext();
+                    lastText = null;
+                    return false;
+                }
                 if (candFocus) focusPrev();
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (!composing()) return false;
+                if (!composing() && !candFocus) {
+                    clearNext();
+                    lastText = null;
+                    return false;
+                }
                 if (candFocus) {
                     focusNext();
                 } else if (toggleActive) {
@@ -780,10 +935,11 @@ public final class Ime extends InputMethodService
                 return true;
             case KeyEvent.KEYCODE_BACK:
                 if (candFocus) {
-                    candFocus = false;
-                    sel = -1;
-                    bar.setSelected(-1);
-                    updateComposing();
+                    backspace();
+                    return true;
+                }
+                if (nextShown) {
+                    clearNext();
                     return true;
                 }
                 return false;
@@ -811,13 +967,25 @@ public final class Ime extends InputMethodService
                 qwertyChar(text);
                 break;
             case KeyboardView.C_DEL:
-                if (!backspace()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+                if (!backspace()) {
+                    clearNext();
+                    lastText = null;
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+                }
                 break;
             case KeyboardView.C_LEFT:
-                if (composing()) focusPrev(); else sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT);
+                if (composing() || candFocus) {
+                    focusPrev();
+                } else {
+                    clearNext();
+                    lastText = null;
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT);
+                }
                 break;
             case KeyboardView.C_RIGHT:
-                if (!composing()) {
+                if (!composing() && !candFocus) {
+                    clearNext();
+                    lastText = null;
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT);
                 } else if (candFocus) {
                     focusNext();
@@ -863,15 +1031,12 @@ public final class Ime extends InputMethodService
 
     @Override
     public void onCandidateTap(int index) {
-        commitCandidate(index);
+        if (nextShown) commitNext(index); else commitCandidate(index);
     }
 
     @Override
     public void onIconTap(int icon) {
         switch (icon) {
-            case CandidateBar.ICON_LAYOUT:
-                toggleLayout();
-                break;
             case CandidateBar.ICON_SYMBOL:
                 toggleSymbols();
                 break;

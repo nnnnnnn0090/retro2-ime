@@ -48,6 +48,10 @@ final class Converter {
     private static final int RARE_EXTRA = 4;
 
     private int lastCost;
+    /** 登録した単語（候補を作るあいだだけ使う）。 */
+    private UserDict user;
+    /** 登録した単語のコスト（名詞として扱う） */
+    private static final int USER_COST = 3000;
 
     private final Dict dict;
 
@@ -95,6 +99,19 @@ final class Converter {
                     endAt.get(i + len).add(nd);
                 }
                 if (len == 1) single = true;
+            }
+            if (user != null) {
+                for (String[] w : user.startingAt(in, i)) {
+                    Node nd = new Node();
+                    nd.start = i;
+                    nd.end = i + w[0].length();
+                    nd.lid = nd.rid = UNKNOWN_ID;
+                    nd.cost = USER_COST;
+                    nd.surface = w[1];
+                    link(nd, prevs);
+                    endAt.get(nd.end).add(nd);
+                    if (nd.end == i + 1) single = true;
+                }
             }
             if (!single) {
                 Node nd = new Node();
@@ -181,7 +198,16 @@ final class Converter {
      * 学習した語のあと、全体の変換・ちょうどの語・予測（続きのある語）を同じ物差し（コスト）で並べ、
      * 最後に最初の文節だけの語、ひらがな・カタカナ。
      */
-    List<Cand> candidates(String reading, History hist, boolean predict, int limit) {
+    List<Cand> candidates(String reading, History hist, UserDict user, boolean predict, int limit) {
+        this.user = user;
+        try {
+            return candidatesInner(reading, hist, user, predict, limit);
+        } finally {
+            this.user = null;
+        }
+    }
+
+    private List<Cand> candidatesInner(String reading, History hist, UserDict user, boolean predict, int limit) {
         int n = reading.length();
         ArrayList<Cand> out = new ArrayList<>();
         HashSet<String> seen = new HashSet<>();
@@ -190,9 +216,15 @@ final class Converter {
         if (hist != null) {
             for (String t : hist.exact(reading)) add(out, seen, t, reading, n);
         }
+        if (user != null) {
+            for (String t : user.exact(reading)) add(out, seen, t, reading, n);
+        }
         if (predict && hist != null && n >= 2) {
             // 前に確定した、続きのある語は上の方に
             for (String[] rt : hist.prefix(reading, 3)) add(out, seen, rt[1], rt[0], n);
+        }
+        if (predict && user != null && n >= 2) {
+            for (String[] rt : user.prefix(reading, 3)) add(out, seen, rt[1], rt[0], n);
         }
 
         ArrayList<Scored> sc = new ArrayList<>();
@@ -274,6 +306,9 @@ final class Converter {
         if (hist != null) {
             for (String t : hist.exact(rd)) addPartial(out, seen, t, rd, len);
         }
+        if (user != null) {
+            for (String t : user.exact(rd)) addPartial(out, seen, t, rd, len);
+        }
         int k = dict.find(reading, 0, len);
         if (k < 0) return;
         int cnt = 0;
@@ -298,6 +333,63 @@ final class Converter {
     private static void add(List<Cand> out, HashSet<String> seen, String t, String rd, int consumed) {
         if (t == null || t.isEmpty()) return;
         if (seen.add(t)) out.add(new Cand(t, rd, consumed));
+    }
+
+    /** 次の言葉の候補にする、短い助詞・助動詞など（ひらがなのまま出す）。 */
+    private static final String[] NEXT_WORDS = {
+            "は", "が", "を", "に", "で", "と", "も", "の", "へ", "や", "から", "まで", "より", "って",
+            "です", "ます", "でした", "ました", "でしょう", "ません", "だ", "だった", "な", "ね", "よ", "か",
+            "けど", "ので", "のに", "て", "た", "たい", "ない", "し", "さん", "ちゃん", "くん", "たち",
+    };
+    /** 次の言葉の候補にする、いちばんつながりやすいものからの差の上限 */
+    private static final int NEXT_RANGE = 2500;
+
+    /**
+     * 確定した語（読み reading、表記 text）の右側の品詞 ID（次の語とのつながりを見るため）。
+     * 分からないとき（辞書に無い文字など）は -1。
+     */
+    int rightId(String reading, String text, UserDict user) {
+        if (reading.isEmpty()) return -1;
+        if (user != null && user.contains(reading, text)) return UNKNOWN_ID;
+        int k = dict.find(reading, 0, reading.length());
+        if (k >= 0) {
+            for (int e = dict.entryFrom(k); e < dict.entryTo(k); e++) {
+                if (dict.surface(e, reading).equals(text)) return dict.rid(e);
+            }
+        }
+        this.user = user;
+        try {
+            List<Node> p = bestPath(reading);
+            if (p.isEmpty() || !join(p).equals(text)) return -1;
+            Node last = p.get(p.size() - 1);
+            return last.cost == UNKNOWN_COST ? -1 : last.rid;
+        } finally {
+            this.user = null;
+        }
+    }
+
+    /** 右側の品詞 ID が rid の語のあとに続きやすい短い語（つながりやすい順に max 個）。 */
+    List<Cand> nextWords(int rid, int max) {
+        ArrayList<Cand> out = new ArrayList<>();
+        // 助詞・助動詞などのあと（「私は」「行きます」）は、次に来る語の見当がつかないので出さない
+        if (rid < 0 || dict.posClass(rid) == 1) return out;
+        ArrayList<Scored> sc = new ArrayList<>();
+        for (String r : NEXT_WORDS) {
+            int k = dict.find(r, 0, r.length());
+            if (k < 0) continue;
+            long best = Long.MAX_VALUE;
+            for (int e = dict.entryFrom(k), ee = Math.min(dict.entryTo(k), e + 12); e < ee; e++) {
+                if (!dict.surface(e, r).equals(r)) continue;
+                best = Math.min(best, (long) dict.connCost(rid, dict.lid(e)) + dict.cost(e));
+            }
+            if (best != Long.MAX_VALUE) sc.add(new Scored(r, r, best));
+        }
+        sc.sort((x, y) -> Long.compare(x.score, y.score));
+        for (Scored x : sc) {
+            if (out.size() == max || x.score > sc.get(0).score + NEXT_RANGE) break;
+            out.add(new Cand(x.text, x.reading, 0, false));
+        }
+        return out;
     }
 
     /** 読みが prefix で始まる語のうち、ありふれたもの（コストが小さいもの）を max 個。 */

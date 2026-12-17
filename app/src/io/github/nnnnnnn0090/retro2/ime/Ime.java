@@ -792,7 +792,8 @@ public final class Ime extends InputMethodService
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (ic() == null) return super.onKeyDown(keyCode, event);
+        // 文字の入力欄が無い画面（ホームやダイヤルなど）では、キーをそのままアプリに渡す
+        if (ic() == null || !hasEditor()) return super.onKeyDown(keyCode, event);
         if (batch(() -> handleHardKey(keyCode, event))) {
             eatenKeys.add(keyCode);
             if (isTypingKey(keyCode)) setHardMode(true);
@@ -829,6 +830,12 @@ public final class Ime extends InputMethodService
             return true;
         }
         return super.onKeyLongPress(keyCode, event);
+    }
+
+    /** 文字の入力欄につながっているか。入力欄が無い画面でも、システムは仮のつながりを作るので見分ける。 */
+    private boolean hasEditor() {
+        EditorInfo ei = getCurrentInputEditorInfo();
+        return getCurrentInputStarted() && ei != null && ei.inputType != InputType.TYPE_NULL;
     }
 
     /** 押したら画面のキーボードを引っ込めるキー（文字を打つキー）。 */

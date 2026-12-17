@@ -305,7 +305,7 @@ public final class SettingsActivity extends Activity implements DictDownloader.L
         DictPackages.Pkg p = chosen();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm == null || cm.getActiveNetwork() == null) {
-            new AlertDialog.Builder(this).setMessage("インターネットにつながっていません。").setPositiveButton("OK", null).show();
+            showNoNetwork();
             return;
         }
         if (cm.isActiveNetworkMetered()) {
@@ -336,9 +336,28 @@ public final class SettingsActivity extends Activity implements DictDownloader.L
                 : String.format(Locale.JAPAN, "%.1f / %.1f MB", done / 1048576.0, Math.max(total, 0) / 1048576.0));
     }
 
+    /**
+     * インターネットにつながらないとき。Wi-Fi などにつながっていても、ROM によっては
+     * 新しく入れたアプリのネットワークが止められている（crDroid など）ので、アプリ情報を開けるようにする。
+     */
+    private void showNoNetwork() {
+        new AlertDialog.Builder(this)
+                .setMessage("インターネットにつながりません。\n\n"
+                        + "Wi-Fi などにつながっているのにこう出るときは、このアプリのネットワークの利用が止められています。"
+                        + "「アプリ情報」で、ネットワーク（Wi-Fi・モバイルデータ）の利用を許可してください。")
+                .setPositiveButton("アプリ情報を開く", (d, w) -> startActivity(
+                        new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("閉じる", null)
+                .show();
+    }
+
     @Override
     public void onFinished(String error) {
         refreshDict();
+        if (error != null && error.contains("Unable to resolve host")) {
+            showNoNetwork();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setMessage(error == null ? "辞書を入れました。漢字に変換できます。" : "辞書を入れられませんでした。\n" + error)
                 .setPositiveButton("OK", null)
